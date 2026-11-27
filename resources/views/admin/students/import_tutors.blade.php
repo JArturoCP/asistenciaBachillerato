@@ -56,8 +56,9 @@
 
     <div class="alert alert-warning small">
         <i class="bi bi-exclamation-triangle me-1"></i>
-        La vinculación no equivale al consentimiento para notificaciones. Los tutores creados o reutilizados por CSV quedan <strong>aprobados para acceder al sistema</strong>, pero las alertas permanecen desactivadas y
-        <code>fecha_verificacion</code> pendiente. Si el vínculo ya existe, no se modifica su fecha de verificación.
+        Los tutores importados quedan <strong>aprobados para acceder al sistema</strong>.
+        Los tutores nuevos tienen activadas las alertas por correo y WhatsApp. Los tutores existentes conservan sus preferencias.
+        Para enviar avisos, se requiere el consentimiento vigente de cada vínculo. Los vínculos nuevos quedan pendientes de verificación.
     </div>
 
     <a href="{{ route('admin.students.tutors-import.template') }}" class="btn btn-outline-success btn-sm mb-3">

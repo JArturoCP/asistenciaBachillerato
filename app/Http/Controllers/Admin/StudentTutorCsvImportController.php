@@ -236,9 +236,8 @@ class StudentTutorCsvImportController extends Controller
                             'parentesco' => $profile['parentesco'],
                             'telefono' => $profile['telefono'],
                             'correo_notificaciones' => $profile['correo_notificaciones'] ?: $profile['email'],
-                            // El CSV no equivale a consentimiento para alertas.
-                            'alertas_correo_activadas' => false,
-                            'alertas_whatsapp_activadas' => false,
+                            'alertas_correo_activadas' => true,
+                            'alertas_whatsapp_activadas' => true,
                         ]);
 
                         $stats['tutors_created']++;

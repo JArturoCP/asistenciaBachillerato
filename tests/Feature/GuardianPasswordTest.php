@@ -30,7 +30,7 @@ test('un administrador restablece únicamente las contraseñas de tutores selecc
         ->and(Hash::check('Anterior112', $users[2]->fresh()->password))->toBeTrue();
 });
 
-test('el CSV asigna la contraseña predeterminada al tutor nuevo y conserva la del tutor existente', function () {
+test('el CSV aplica los valores iniciales a tutores nuevos y conserva los de tutores existentes', function () {
     Storage::fake('local');
     $admin = User::factory()->create(['role' => 'admin', 'is_approved' => true]);
     $group = Grupo::create(['codigo_grupo' => 'G-1-1', 'grado' => '1', 'turno' => 'matutino', 'ciclo_escolar' => '2026-2027']);
@@ -38,7 +38,10 @@ test('el CSV asigna la contraseña predeterminada al tutor nuevo y conserva la d
         'nombre' => 'Elena', 'apellido_paterno' => 'García', 'apellido_materno' => null,
         'email' => 'elena@example.test', 'role' => 'parent', 'password' => 'Anterior112',
     ]);
-    Tutor::create(['user_id' => $existing->id, 'parentesco' => 'madre']);
+    $existingTutor = Tutor::create([
+        'user_id' => $existing->id, 'parentesco' => 'madre',
+        'alertas_correo_activadas' => false, 'alertas_whatsapp_activadas' => false,
+    ]);
     foreach (['Daniela', 'Renata'] as $name) {
         $student = User::factory()->create([
             'nombre' => $name, 'apellido_paterno' => 'García', 'apellido_materno' => null, 'role' => 'student',
@@ -55,6 +58,14 @@ test('el CSV asigna la contraseña predeterminada al tutor nuevo y conserva la d
     $this->actingAs($admin)->withSession(['student_tutor_import' => ['path' => $path, 'at' => time(), 'owner' => $admin->id]])
         ->post(route('admin.students.tutors-import.commit'))->assertRedirect();
 
-    expect(Hash::check('sigo_112', User::where('email', 'hector@example.test')->firstOrFail()->password))->toBeTrue()
-        ->and(Hash::check('Anterior112', $existing->fresh()->password))->toBeTrue();
+    $newUser = User::where('email', 'hector@example.test')->firstOrFail();
+    $newTutor = $newUser->tutor;
+    $existingTutor->refresh();
+    expect(Hash::check('sigo_112', $newUser->password))->toBeTrue()
+        ->and(Hash::check('Anterior112', $existing->fresh()->password))->toBeTrue()
+        ->and($newTutor->alertas_correo_activadas)->toBeTrue()
+        ->and($newTutor->alertas_whatsapp_activadas)->toBeTrue()
+        ->and($existingTutor->alertas_correo_activadas)->toBeFalse()
+        ->and($existingTutor->alertas_whatsapp_activadas)->toBeFalse();
+    $this->assertDatabaseCount('consentimientos', 0);
 });
