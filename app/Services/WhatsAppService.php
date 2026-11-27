@@ -40,11 +40,15 @@ class WhatsAppService
             $response = $this->client()->get('/status');
 
             if (! $response->successful()) {
+                $message = $response->status() === 401
+                    ? 'Baileys rechazó la autenticación. Verifique que Laravel y el microservicio usen el mismo token.'
+                    : "El servicio de WhatsApp respondió HTTP {$response->status()}.";
+
                 return [
                     'ok' => false,
                     'connected' => false,
                     'status' => 'unavailable',
-                    'message' => "El servicio de WhatsApp respondió HTTP {$response->status()}.",
+                    'message' => $message,
                 ];
             }
 

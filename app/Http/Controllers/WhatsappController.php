@@ -6,39 +6,34 @@ use App\Services\WhatsAppService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
+use Illuminate\Http\Response;
 
 class WhatsappController extends Controller
 {
-    public function index(WhatsAppService $whatsAppService): View
+    public function index(WhatsAppService $whatsAppService): Response
     {
-        $status = $whatsAppService->status();
-        $qr = null;
-        $qrMessage = null;
-
-        if (! ($status['connected'] ?? false)) {
-            $qrResponse = $whatsAppService->qr();
-            $qr = $qrResponse['qr'] ?? null;
-            $qrMessage = $qrResponse['message'] ?? null;
-        }
-
-        return view('whatsapp', compact('status', 'qr', 'qrMessage'));
+        return response()->view('whatsapp', $this->connectionState($whatsAppService))
+            ->header('Cache-Control', 'no-store, private');
     }
 
     public function status(WhatsAppService $whatsAppService): JsonResponse
     {
+        return response()->json($this->connectionState($whatsAppService))
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    private function connectionState(WhatsAppService $whatsAppService): array
+    {
         $status = $whatsAppService->status();
-        $qr = null;
+        $qrResponse = ($status['ok'] ?? false) && ! ($status['connected'] ?? false)
+            ? $whatsAppService->qr()
+            : [];
 
-        if (! ($status['connected'] ?? false)) {
-            $qrResponse = $whatsAppService->qr();
-            $qr = $qrResponse['qr'] ?? null;
-        }
-
-        return response()->json([
+        return [
             'status' => $status,
-            'qr' => $qr,
-        ]);
+            'qr' => $qrResponse['qr'] ?? null,
+            'qrMessage' => $qrResponse['message'] ?? $status['message'] ?? null,
+        ];
     }
 
     public function store(Request $request, WhatsAppService $whatsAppService): RedirectResponse

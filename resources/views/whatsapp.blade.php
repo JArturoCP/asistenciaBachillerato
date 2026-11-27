@@ -48,7 +48,7 @@
                     </div>
                     <div class="d-flex justify-content-between gap-3 mb-2">
                         <span class="text-muted">WhatsApp</span>
-                        <strong id="whatsappStatus">{{ $connected ? 'Conectado' : $connectionStatus }}</strong>
+                        <strong id="whatsappStatus">{{ $connected ? 'Conectado' : $connectionStatus }}{{ isset($status['lastDisconnectCode']) ? ' ('.$status['lastDisconnectCode'].')' : '' }}</strong>
                     </div>
                     <div class="d-flex justify-content-between gap-3 mb-2">
                         <span class="text-muted">Número vinculado</span>
@@ -63,7 +63,7 @@
                 @if(!$serviceOk)
                     <div class="alert alert-danger mb-0">
                         <div class="fw-bold mb-1"><i class="bi bi-exclamation-octagon-fill me-1"></i> Baileys no está disponible</div>
-                        <div class="small">{{ $status['message'] ?? 'Inicie el microservicio de WhatsApp y verifique las variables de entorno.' }}</div>
+                        <div class="small" id="whatsappServiceError">{{ $status['message'] ?? 'Inicie el microservicio de WhatsApp y verifique las variables de entorno.' }}</div>
                     </div>
                 @elseif($connected)
                     <div class="alert alert-success">
@@ -83,17 +83,12 @@
                             En el teléfono abra <strong>WhatsApp → Dispositivos vinculados → Vincular dispositivo</strong> y escanee el código.
                         </p>
 
-                        @if($qr)
-                            <div class="bg-white border rounded-4 p-3 d-inline-block shadow-sm mb-3">
-                                <img id="qrImage" src="{{ $qr }}" alt="Código QR para vincular WhatsApp" class="img-fluid" style="width: 290px; max-width: 100%;">
-                            </div>
-                        @else
-                            <div class="alert alert-warning" id="qrWaitingMessage">
-                                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                                {{ $qrMessage ?: 'Esperando un nuevo código QR...' }}
-                            </div>
-                            <img id="qrImage" src="" alt="Código QR para vincular WhatsApp" class="img-fluid d-none" style="width: 290px; max-width: 100%;">
-                        @endif
+                        <div id="qrFrame" class="bg-white border rounded-4 p-3 shadow-sm mb-3 {{ $qr ? 'd-inline-block' : 'd-none' }}">
+                            <img id="qrImage" @if($qr) src="{{ $qr }}" @endif alt="Código QR para vincular WhatsApp" class="img-fluid" style="width: 290px; max-width: 100%;">
+                        </div>
+                        <div class="alert alert-warning {{ $qr ? 'd-none' : '' }}" id="qrWaitingMessage" role="status">
+                            {{ $qrMessage ?: 'Esperando un nuevo código QR...' }}
+                        </div>
 
                         <div class="small text-muted">
                             El estado se actualiza automáticamente mientras esta pantalla permanezca abierta.
@@ -174,11 +169,18 @@
     </div>
 </div>
 
-@if(!$connected)
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const statusUrl = @json(route('admin.whatsapp.status'));
-    let previousConnected = false;
+    const initialServiceOk = @json($serviceOk);
+    const initialConnected = @json($connected);
+    const serviceStatus = document.getElementById('serviceStatus');
+    const whatsappStatus = document.getElementById('whatsappStatus');
+    const badge = document.getElementById('connectionBadge');
+    const qrFrame = document.getElementById('qrFrame');
+    const qrImage = document.getElementById('qrImage');
+    const waiting = document.getElementById('qrWaitingMessage');
+    const serviceError = document.getElementById('whatsappServiceError');
 
     const refreshStatus = async () => {
         try {
@@ -187,7 +189,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     'Accept': 'application/json',
                     'X-Requested-With': 'XMLHttpRequest'
                 },
-                credentials: 'same-origin'
+                credentials: 'same-origin',
+                cache: 'no-store'
             });
 
             if (!response.ok) return;
@@ -195,29 +198,43 @@ document.addEventListener('DOMContentLoaded', () => {
             const payload = await response.json();
             const freshStatus = payload.status || {};
 
-            if (freshStatus.connected && !previousConnected) {
+            if (Boolean(freshStatus.connected) !== initialConnected || (!initialServiceOk && freshStatus.ok)) {
                 window.location.reload();
                 return;
             }
 
-            previousConnected = Boolean(freshStatus.connected);
+            serviceStatus.textContent = freshStatus.ok ? 'Activo' : 'Sin conexión';
+            whatsappStatus.textContent = [freshStatus.status, freshStatus.lastDisconnectCode ? `(${freshStatus.lastDisconnectCode})` : ''].filter(Boolean).join(' ');
+            badge.classList.toggle('bg-danger', !freshStatus.ok);
+            badge.classList.toggle('bg-warning', Boolean(freshStatus.ok));
+            badge.classList.toggle('text-dark', Boolean(freshStatus.ok));
+            badge.classList.toggle('bg-success', Boolean(freshStatus.connected));
+            if (freshStatus.connected) {
+                badge.classList.remove('bg-warning', 'text-dark');
+            }
+            badge.textContent = freshStatus.connected ? 'Conectado' : (freshStatus.ok ? 'Pendiente de vincular' : 'Servicio no disponible');
+            const message = payload.qrMessage || 'Esperando un nuevo código QR...';
+            if (serviceError) serviceError.textContent = message;
 
-            if (payload.qr) {
-                const qrImage = document.getElementById('qrImage');
-                const waiting = document.getElementById('qrWaitingMessage');
-                if (qrImage) {
-                    qrImage.src = payload.qr;
-                    qrImage.classList.remove('d-none');
+            if (qrFrame) {
+                qrFrame.classList.toggle('d-none', !payload.qr);
+                qrFrame.classList.toggle('d-inline-block', Boolean(payload.qr));
+                waiting.classList.toggle('d-none', Boolean(payload.qr));
+                waiting.textContent = message;
+                if (payload.qr) {
+                    if (qrImage.getAttribute('src') !== payload.qr) qrImage.src = payload.qr;
+                } else {
+                    qrImage.removeAttribute('src');
                 }
-                if (waiting) waiting.classList.add('d-none');
             }
         } catch (error) {
             // La tarjeta principal ya informa el estado inicial. El siguiente ciclo volverá a intentar.
+        } finally {
+            setTimeout(refreshStatus, 5000);
         }
     };
 
-    setInterval(refreshStatus, 5000);
+    setTimeout(refreshStatus, 5000);
 });
 </script>
-@endif
 @endsection

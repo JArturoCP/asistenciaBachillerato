@@ -1,12 +1,13 @@
 import 'dotenv/config'
 
 import crypto from 'node:crypto'
-import { rm } from 'node:fs/promises'
+import { readdir, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 
 import makeWASocket, {
   DisconnectReason,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys'
@@ -34,6 +35,28 @@ let connectedNumber = null
 let connectedAt = null
 let connecting = false
 let reconnectTimer = null
+let disconnecting = false
+let lastDisconnectCode = null
+let refreshVersion = false
+let nextVersionCheck = 0
+let waVersion
+let resetAuthOnReconnect = false
+
+async function clearAuthFiles() {
+  const entries = await readdir(AUTH_DIR, { withFileTypes: true }).catch((error) => {
+    if (error.code === 'ENOENT') return []
+    throw error
+  })
+
+  // Baileys guarda credenciales y claves en archivos JSON dentro de AUTH_DIR.
+  // Conservar el directorio evita depender de permisos de escritura en su padre.
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+    await unlink(path.join(AUTH_DIR, entry.name)).catch((error) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+  }
+}
 
 function tokenMatches(providedToken) {
   if (!TOKEN || !providedToken) return false
@@ -102,6 +125,7 @@ function scheduleReconnect(delayMs = 3000) {
   if (reconnectTimer) clearTimeout(reconnectTimer)
 
   reconnectTimer = setTimeout(() => {
+    reconnectTimer = null
     connectWhatsApp().catch((error) => {
       logger.error({ err: error }, 'No fue posible reconectar WhatsApp')
       scheduleReconnect(5000)
@@ -110,15 +134,33 @@ function scheduleReconnect(delayMs = 3000) {
 }
 
 async function connectWhatsApp() {
-  if (connecting || connectionStatus === 'connected') return
+  if (connecting || disconnecting || connectionStatus === 'connected') return
 
   connecting = true
   connectionStatus = 'connecting'
 
   try {
+    if (resetAuthOnReconnect) {
+      await clearAuthFiles()
+      resetAuthOnReconnect = false
+      logger.info('Credenciales de WhatsApp cerradas eliminadas; se solicitará un QR nuevo')
+    }
+
+    if (refreshVersion && Date.now() >= nextVersionCheck) {
+      nextVersionCheck = Date.now() + 5 * 60_000
+      const result = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(5000) })
+      if (result.isLatest) {
+        waVersion = result.version
+        logger.info({ version: waVersion.join('.') }, 'Versión de WhatsApp Web actualizada tras rechazo de conexión')
+      } else {
+        logger.warn({ err: result.error }, 'No fue posible consultar la versión actual de WhatsApp Web')
+      }
+    }
+
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
 
     const newSocket = makeWASocket({
+      ...(waVersion ? { version: waVersion } : {}),
       auth: {
         creds: state.creds,
         keys: makeCacheableSignalKeyStore(state.keys, baileysLogger),
@@ -130,15 +172,22 @@ async function connectWhatsApp() {
     })
 
     socket = newSocket
-    newSocket.ev.on('creds.update', saveCreds)
+    newSocket.ev.on('creds.update', () => {
+      if (socket === newSocket) {
+        saveCreds().catch((error) => logger.error({ err: error }, 'No fue posible guardar la sesión de WhatsApp'))
+      }
+    })
 
     newSocket.ev.on('connection.update', async (update) => {
+      if (socket !== newSocket) return
       const { connection, lastDisconnect, qr } = update
 
       if (qr) {
         latestQr = qr
         qrUpdatedAt = new Date().toISOString()
         connectionStatus = 'waiting_qr'
+        lastDisconnectCode = null
+        refreshVersion = false
         connectedNumber = null
         connectedAt = null
         logger.info('Nuevo QR de WhatsApp disponible')
@@ -148,6 +197,8 @@ async function connectWhatsApp() {
         latestQr = null
         qrUpdatedAt = null
         connectionStatus = 'connected'
+        lastDisconnectCode = null
+        refreshVersion = false
         connectedNumber = displayNumber(newSocket.user?.id)
         connectedAt = new Date().toISOString()
         connecting = false
@@ -156,7 +207,10 @@ async function connectWhatsApp() {
 
       if (connection === 'close') {
         const statusCode = disconnectStatusCode(lastDisconnect?.error)
-        const loggedOut = statusCode === DisconnectReason.loggedOut
+        const loggedOut = statusCode === DisconnectReason.loggedOut && Boolean(state.creds.me)
+        const rejectedBeforeQr = !state.creds.me && !latestQr && statusCode === DisconnectReason.loggedOut
+        if (statusCode === 405 || rejectedBeforeQr) refreshVersion = true
+        lastDisconnectCode = statusCode
 
         socket = null
         latestQr = null
@@ -166,21 +220,11 @@ async function connectWhatsApp() {
         connecting = false
         connectionStatus = loggedOut ? 'logged_out' : 'disconnected'
 
-        logger.warn({ statusCode, loggedOut }, 'Conexión de WhatsApp cerrada')
+        logger.warn({ statusCode, loggedOut, rejectedBeforeQr }, 'Conexión de WhatsApp cerrada')
 
         if (loggedOut) {
-          // Si WhatsApp invalidó o cerró la sesión, las credenciales anteriores
-          // ya no sirven. Se eliminan para que Baileys vuelva a entrar al flujo
-          // de vinculación y emita un nuevo QR automáticamente.
-          try {
-            await rm(AUTH_DIR, { recursive: true, force: true })
-            logger.info({ authDir: AUTH_DIR }, 'Sesión cerrada; credenciales eliminadas para generar un nuevo QR')
-            connectionStatus = 'starting'
-            scheduleReconnect(1200)
-          } catch (error) {
-            connectionStatus = 'error'
-            logger.error({ err: error, authDir: AUTH_DIR }, 'No fue posible limpiar la sesión cerrada de WhatsApp')
-          }
+          resetAuthOnReconnect = true
+          scheduleReconnect(1200)
         } else {
           scheduleReconnect()
         }
@@ -210,10 +254,12 @@ app.get('/status', authenticate, (_req, res) => {
     connectedAt,
     hasQr: Boolean(latestQr),
     qrUpdatedAt,
+    lastDisconnectCode,
   })
 })
 
 app.get('/qr', authenticate, async (_req, res) => {
+  res.set('Cache-Control', 'no-store')
   if (connectionStatus === 'connected') {
     return res.json({
       ok: true,
@@ -232,10 +278,15 @@ app.get('/qr', authenticate, async (_req, res) => {
   }
 
   try {
-    const qrImage = await QRCode.toDataURL(latestQr, {
+    const qr = latestQr
+    const qrImage = await QRCode.toDataURL(qr, {
       width: 360,
       margin: 1,
     })
+
+    if (qr !== latestQr) {
+      return res.status(404).json({ ok: false, qr: null, message: 'El código QR se está renovando.' })
+    }
 
     return res.json({
       ok: true,
@@ -303,29 +354,36 @@ app.post('/send', authenticate, async (req, res) => {
 })
 
 app.post('/logout', authenticate, async (_req, res) => {
+  if (disconnecting || (connecting && !socket)) {
+    return res.status(409).json({ ok: false, message: 'Hay otra operación de conexión en curso.' })
+  }
+
+  disconnecting = true
   if (reconnectTimer) {
     clearTimeout(reconnectTimer)
     reconnectTimer = null
   }
 
   try {
-    if (socket) {
+    const previousSocket = socket
+    socket = null
+    if (previousSocket) {
       try {
-        await socket.logout()
+        await previousSocket.logout()
       } catch (error) {
         logger.warn({ err: error }, 'La sesión ya estaba cerrada o no respondió al logout')
       }
     }
 
-    socket = null
     latestQr = null
     qrUpdatedAt = null
     connectedNumber = null
     connectedAt = null
     connecting = false
     connectionStatus = 'starting'
+    lastDisconnectCode = null
 
-    await rm(AUTH_DIR, { recursive: true, force: true })
+    resetAuthOnReconnect = true
     scheduleReconnect(1200)
 
     return res.json({
@@ -333,12 +391,15 @@ app.post('/logout', authenticate, async (_req, res) => {
       message: 'Sesión desvinculada. Se generará un nuevo QR.',
     })
   } catch (error) {
+    connectionStatus = 'error'
     logger.error({ err: error }, 'No fue posible desvincular WhatsApp')
 
     return res.status(500).json({
       ok: false,
       message: 'No fue posible desvincular WhatsApp.',
     })
+  } finally {
+    disconnecting = false
   }
 })
 
