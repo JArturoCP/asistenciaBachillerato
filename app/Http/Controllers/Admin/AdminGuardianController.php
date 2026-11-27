@@ -94,6 +94,84 @@ class AdminGuardianController extends Controller
             ->with('success', "Se restableció la contraseña de {$count} cuenta(s) de tutor.");
     }
 
+    public function updateConsentStatus(Request $request)
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        $validated = $request->validate([
+            'guardian_ids' => ['required', 'array', 'min:1'],
+            'guardian_ids.*' => ['required', 'integer', 'distinct'],
+            'consent_status' => ['required', 'in:accepted,pending'],
+            'consent_confirmed' => ['required_if:consent_status,accepted', 'accepted_if:consent_status,accepted'],
+        ], [
+            'guardian_ids.*' => 'La selección contiene identificadores de tutor inválidos o repetidos.',
+            'guardian_ids.required' => 'Seleccione al menos un tutor.',
+            'guardian_ids.array' => 'La selección de tutores no es válida.',
+            'guardian_ids.min' => 'Seleccione al menos un tutor.',
+            'consent_status.required' => 'Seleccione el estado del consentimiento.',
+            'consent_status.in' => 'Seleccione un estado de consentimiento válido.',
+            'consent_confirmed.required_if' => 'Confirme que los tutores otorgaron su consentimiento.',
+            'consent_confirmed.accepted_if' => 'Confirme que los tutores otorgaron su consentimiento.',
+        ]);
+
+        $accepted = $validated['consent_status'] === 'accepted';
+        [$changed, $withoutStudents] = DB::transaction(function () use ($validated, $accepted, $request) {
+            $guardians = Tutor::query()
+                ->whereKey($validated['guardian_ids'])
+                ->whereHas('user', fn ($query) => $query->where('is_approved', true)->whereIn('role', ['parent', 'tutor']))
+                ->with(['estudiantes.user'])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($guardians->count() !== count($validated['guardian_ids'])) {
+                throw ValidationException::withMessages([
+                    'guardian_ids' => 'La selección contiene tutores que ya no están disponibles.',
+                ]);
+            }
+
+            $changed = 0;
+            $withoutStudents = 0;
+            foreach ($guardians as $guardian) {
+                if ($guardian->estudiantes->isEmpty()) {
+                    $withoutStudents++;
+                    continue;
+                }
+
+                $active = $guardian->consentimientos()
+                    ->whereIn('estudiante_id', $guardian->estudiantes->modelKeys())
+                    ->where('aceptado', true)->whereNull('fecha_revocado');
+
+                if ($accepted) {
+                    $covered = $active->pluck('estudiante_id')->flip();
+                    foreach ($guardian->estudiantes as $student) {
+                        if (!$covered->has($student->id)) {
+                            $this->registerConsent($guardian, $student, $request);
+                            $changed++;
+                        }
+                    }
+                } else {
+                    foreach ($active->get() as $consent) {
+                        $consent->update(['fecha_revocado' => now()]);
+                        AuditLog::log('WRITE', 'consentimientos', $consent->id, 'Consentimiento marcado como pendiente desde el listado de tutores.');
+                        $changed++;
+                    }
+                }
+            }
+
+            return [$changed, $withoutStudents];
+        }, 3);
+
+        $message = $changed > 0
+            ? "Consentimientos actualizados: {$changed}."
+            : 'Los consentimientos seleccionados ya estaban en el estado solicitado o no había alumnos vinculados.';
+        if ($withoutStudents > 0) {
+            $message .= " Tutores omitidos por no tener alumnos vinculados: {$withoutStudents}.";
+        }
+
+        return redirect()->route('admin.guardians.index')->with('success', $message);
+    }
+
     public function storeGuardian(Request $request)
     {
         $validated = $request->validate([

@@ -98,6 +98,7 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::middleware('can:guardians.manage')->group(function () {
         Route::post('guardians/store', [AdminGuardianController::class, 'storeGuardian'])->middleware('can:students.create')->name('guardians.store');
         Route::post('guardians/reset-passwords', [AdminGuardianController::class, 'resetPasswords'])->name('guardians.resetPasswords');
+        Route::post('guardians/consent-status', [AdminGuardianController::class, 'updateConsentStatus'])->name('guardians.updateConsentStatus');
         Route::put('guardians/{guardian}', [AdminGuardianController::class, 'updateGuardian'])->name('guardians.updateGuardian');
         Route::delete('guardians/{guardian}', [AdminGuardianController::class, 'destroyGuardian'])->name('guardians.destroyGuardian');
         Route::post('guardians/link', [AdminGuardianController::class, 'linkStudent'])->name('guardians.linkStudent');

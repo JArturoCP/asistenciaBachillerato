@@ -22,7 +22,7 @@
 
 @section('content')
     @php
-        $canResetPasswords = auth()->user()->isAdmin() && auth()->user()->can('guardians.manage');
+        $canManageBulk = auth()->user()->isAdmin() && auth()->user()->can('guardians.manage');
     @endphp
 
     <!-- Info Banner LFPDPPP -->
@@ -40,11 +40,15 @@
 
     <!-- Guardians Table -->
     <div class="card card-custom p-4 bg-white">
-        @if($canResetPasswords)
+        @if($canManageBulk)
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <button id="openGuardianPasswordReset" type="button" class="btn btn-outline-primary btn-sm"
                     data-bs-toggle="modal" data-bs-target="#modalResetGuardianPasswords" disabled>
                     <i class="bi bi-key me-1" aria-hidden="true"></i> Restablecer contraseñas
+                </button>
+                <button id="openGuardianConsent" type="button" class="btn btn-outline-primary btn-sm"
+                    data-bs-toggle="modal" data-bs-target="#modalGuardianConsent" disabled>
+                    <i class="bi bi-shield-check me-1" aria-hidden="true"></i> Cambiar estado de consentimiento
                 </button>
                 <span id="guardianResetSelection" class="small text-muted" aria-live="polite">0 tutores seleccionados</span>
             </div>
@@ -53,7 +57,7 @@
             <table class="table table-hover align-middle table-custom mb-0">
                 <thead>
                     <tr>
-                        @if($canResetPasswords)
+                        @if($canManageBulk)
                             <th scope="col">
                                 <input id="selectAllGuardianPasswords" type="checkbox" class="form-check-input"
                                     aria-label="Seleccionar todos los tutores disponibles">
@@ -71,7 +75,7 @@
                 <tbody>
                     @forelse($guardians as $guardian)
                         <tr>
-                            @if($canResetPasswords)
+                            @if($canManageBulk)
                                 <td>
                                     @if($guardian->user->isParent())
                                         <input class="form-check-input" type="checkbox" name="guardian_ids[]" value="{{ $guardian->id }}"
@@ -109,11 +113,15 @@
                             </td>
                             <td>
                                 @php
-                                    $hasConsent = $guardian->consentimientos->where('aceptado', true)->first();
+                                    $activeConsents = $guardian->consentimientos->where('aceptado', true)->whereNull('fecha_revocado')
+                                        ->whereIn('estudiante_id', $guardian->estudiantes->modelKeys());
+                                    $hasConsent = $guardian->estudiantes->isNotEmpty()
+                                        && $activeConsents->unique('estudiante_id')->count() === $guardian->estudiantes->count();
+                                    $lastConsent = $activeConsents->sortByDesc('fecha_otorgado')->first();
                                 @endphp
                                 @if($hasConsent)
                                     <span class="badge bg-success p-2">
-                                        <i class="bi bi-shield-check me-1"></i> Aceptado ({{ $hasConsent->fecha_otorgado ? $hasConsent->fecha_otorgado->format('d/m/Y') : 'Firmado' }})
+                                        <i class="bi bi-shield-check me-1"></i> Aceptado ({{ $lastConsent->fecha_otorgado?->format('d/m/Y') ?? 'Firmado' }})
                                     </span>
                                 @else
                                     <span class="badge bg-danger p-2">
@@ -204,7 +212,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ $canResetPasswords ? 8 : 7 }}" class="text-center py-4 text-muted">
+                            <td colspan="{{ $canManageBulk ? 8 : 7 }}" class="text-center py-4 text-muted">
                                 <i class="bi bi-shield-x fs-3 d-block mb-2"></i> No se han registrado padres o tutores aún.
                             </td>
                         </tr>
@@ -220,7 +228,7 @@
         @endcan
     @endcan
 
-    @if($canResetPasswords)
+    @if($canManageBulk)
         <div class="modal fade" id="modalResetGuardianPasswords" tabindex="-1" aria-labelledby="guardianPasswordResetTitle" aria-hidden="true">
             <div class="modal-dialog">
                 <form id="resetGuardianPasswords" class="modal-content card-custom" method="POST" action="{{ route('admin.guardians.resetPasswords') }}">
@@ -239,10 +247,45 @@
                 </form>
             </div>
         </div>
+        <div class="modal fade" id="modalGuardianConsent" tabindex="-1" aria-labelledby="guardianConsentTitle" aria-hidden="true">
+            <div class="modal-dialog">
+                <form id="updateGuardianConsent" class="modal-content card-custom" method="POST" action="{{ route('admin.guardians.updateConsentStatus') }}">
+                    @csrf
+                    <div class="modal-header">
+                        <h5 id="guardianConsentTitle" class="modal-title">Cambiar estado de consentimiento</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p>El estado se aplica a los alumnos vinculados con los tutores seleccionados.</p>
+                        <label for="guardianConsentStatus" class="form-label">Estado de consentimiento LFPDPPP</label>
+                        <select id="guardianConsentStatus" name="consent_status" class="form-select" required>
+                            <option value="">Seleccione un estado</option>
+                            <option value="accepted">Aceptado</option>
+                            <option value="pending">Pendiente</option>
+                        </select>
+                        <div id="guardianConsentConfirmation" class="form-check mt-3" hidden>
+                            <input id="guardianConsentConfirmed" class="form-check-input" name="consent_confirmed" type="checkbox" value="1">
+                            <label class="form-check-label" for="guardianConsentConfirmed">
+                                Confirmo que los tutores otorgaron su consentimiento para los alumnos vinculados.
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary btn-sm" type="button" data-bs-dismiss="modal">Cancelar</button>
+                        <button class="btn btn-primary btn-sm" type="submit">Confirmar cambio</button>
+                    </div>
+                </form>
+            </div>
+        </div>
         <script>
             (() => {
                 const selectAll = document.getElementById('selectAllGuardianPasswords');
                 const open = document.getElementById('openGuardianPasswordReset');
+                const openConsent = document.getElementById('openGuardianConsent');
+                const consentForm = document.getElementById('updateGuardianConsent');
+                const consentStatus = document.getElementById('guardianConsentStatus');
+                const confirmation = document.getElementById('guardianConsentConfirmation');
+                const confirmed = document.getElementById('guardianConsentConfirmed');
                 const status = document.getElementById('guardianResetSelection');
                 const choices = Array.from(document.querySelectorAll('input[form="resetGuardianPasswords"]'));
 
@@ -251,6 +294,7 @@
                     selectAll.checked = count > 0 && count === choices.length;
                     selectAll.indeterminate = count > 0 && count < choices.length;
                     open.disabled = count === 0;
+                    openConsent.disabled = count === 0;
                     status.textContent = count === 1 ? '1 tutor seleccionado' : `${count} tutores seleccionados`;
                 }
 
@@ -260,6 +304,17 @@
                     updateSelection();
                 });
                 choices.forEach((choice) => choice.addEventListener('change', updateSelection));
+                consentStatus.addEventListener('change', () => {
+                    const accepting = consentStatus.value === 'accepted';
+                    confirmation.hidden = !accepting;
+                    confirmed.required = accepting;
+                    confirmed.checked = false;
+                });
+                consentForm.addEventListener('formdata', ({ formData }) => {
+                    choices.filter((choice) => choice.checked).forEach((choice) => {
+                        formData.append('guardian_ids[]', choice.value);
+                    });
+                });
                 updateSelection();
             })();
         </script>
