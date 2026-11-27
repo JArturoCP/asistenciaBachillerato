@@ -9,6 +9,11 @@
             <p class="text-muted small mb-0">Consulta y gestión de registros de entrada y salida de alumnos y personal docente</p>
         </div>
         <div class="d-flex gap-2">
+            @can('scan.use')
+                <a href="{{ route('scan.index') }}" class="btn btn-warning btn-sm font-weight-bold text-dark">
+                    <i class="bi bi-qr-code-scan me-1"></i> Escanear Credenciales
+                </a>
+            @endcan
             @if($tab === 'students' && $canViewStudents && auth()->user()->hasPermission('attendance.export'))
                 <a href="{{ route('attendance.overview.export-students', ['date' => $date, 'group_id' => $selectedGroupId]) }}" class="btn btn-outline-success btn-sm font-weight-bold">
                     <i class="bi bi-file-earmark-spreadsheet-fill me-1"></i> Exportar CSV Alumnos

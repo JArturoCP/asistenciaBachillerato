@@ -44,7 +44,7 @@ return [
         'supervisor' => ['Supervisor', ['attendance.students.view','attendance.students.manage','attendance.teachers.view','attendance.teachers.manage','attendance.export']],
         'director' => ['Director', ['attendance.students.view','attendance.students.manage','attendance.export']],
         'subdirector' => ['Subdirector', ['attendance.students.view','attendance.students.manage','attendance.export']],
-        'orientador' => ['Orientador', ['attendance.students.view','attendance.students.manage','attendance.export']],
+        'orientador' => ['Orientador', ['attendance.students.view','attendance.students.manage','attendance.export','scan.use']],
         'pedagogo' => ['Pedagogo', ['attendance.students.view','attendance.students.manage','attendance.export']],
         'secretario_escolar' => ['Secretario escolar', ['attendance.students.view','attendance.students.manage','attendance.export']],
         'secretario' => ['Secretario (legado)', ['attendance.students.view','attendance.students.manage','attendance.export']],

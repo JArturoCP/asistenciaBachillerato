@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Models\Tutor;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -45,6 +46,12 @@ class AuthenticatedSessionController extends Controller
         // Teacher -> /teacher/attendance
         // Parent -> /parent/dashboard
         if ($user->isParent()) {
+            if ($request->input('password') === Tutor::DEFAULT_PASSWORD) {
+                $request->session()->put('tutor_initial_password', $user->passwordFingerprint());
+
+                return redirect()->route('password.initial.show');
+            }
+
             return redirect()->route('parent.dashboard');
         }
 

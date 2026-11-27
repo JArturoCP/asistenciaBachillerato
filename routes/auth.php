@@ -53,6 +53,8 @@ Route::middleware('auth')->group(function () {
     Route::post('confirm-password', [ConfirmablePasswordController::class, 'store']);
 
     Route::put('password', [PasswordController::class, 'update'])->name('password.update');
+    Route::get('password/initial', [PasswordController::class, 'showInitial'])->name('password.initial.show');
+    Route::put('password/initial', [PasswordController::class, 'updateInitial'])->name('password.initial.update');
 
     Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])
         ->name('logout');

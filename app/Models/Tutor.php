@@ -13,6 +13,8 @@ class Tutor extends Model
 {
     use HasFactory, SoftDeletes;
 
+    public const DEFAULT_PASSWORD = 'sigo_112';
+
     protected $table = 'tutores';
 
     protected $fillable = [

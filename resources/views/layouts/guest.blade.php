@@ -5,7 +5,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
 
-        <title>{{ config('app.name', 'Sistema de Asistencia Escolar') }} - SIGO</title>
+        @include('layouts.metadata')
 
         <!-- Google Fonts -->
         <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -179,7 +179,10 @@
         </style>
     </head>
     <body>
-        <div class="guest-container">
+        @hasSection('blockingDialog')
+            @yield('blockingDialog')
+        @else
+        <div class="guest-container" @if(request()->routeIs('login')) data-nosnippet @endif>
             <!-- Left Side: Centered Logo -->
             <div class="guest-left">
                 <div class="logo-container">
@@ -224,6 +227,7 @@
                 </div>
             </div>
         </div>
+        @endif
 
         <!-- Bootstrap 5.3 JS Bundle -->
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>

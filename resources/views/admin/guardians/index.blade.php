@@ -9,14 +9,21 @@
                 <button class="btn btn-info text-white btn-sm fw-semibold me-2" data-bs-toggle="modal" data-bs-target="#modalLinkStudent">
                     <i class="bi bi-link-45deg me-1"></i> Vinculación Alumno & Consentimiento
                 </button>
-                <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalCreateGuardian">
-                    <i class="bi bi-person-plus me-1"></i> Nuevo Padre/Tutor
-                </button>
+                @can('guardians.manage')
+                    @can('students.create')
+                        <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalCreateGuardian">
+                            <i class="bi bi-person-plus me-1"></i> Registrar tutor y alumno
+                        </button>
+                    @endcan
+                @endcan
             </div>
         </div>
 @endsection
 
 @section('content')
+    @php
+        $canResetPasswords = auth()->user()->isAdmin() && auth()->user()->can('guardians.manage');
+    @endphp
 
     <!-- Info Banner LFPDPPP -->
     <div class="alert alert-light border card-custom p-3 mb-4">
@@ -33,10 +40,25 @@
 
     <!-- Guardians Table -->
     <div class="card card-custom p-4 bg-white">
+        @if($canResetPasswords)
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <button id="openGuardianPasswordReset" type="button" class="btn btn-outline-primary btn-sm"
+                    data-bs-toggle="modal" data-bs-target="#modalResetGuardianPasswords" disabled>
+                    <i class="bi bi-key me-1" aria-hidden="true"></i> Restablecer contraseñas
+                </button>
+                <span id="guardianResetSelection" class="small text-muted" aria-live="polite">0 tutores seleccionados</span>
+            </div>
+        @endif
         <div class="table-responsive">
             <table class="table table-hover align-middle table-custom mb-0">
                 <thead>
                     <tr>
+                        @if($canResetPasswords)
+                            <th scope="col">
+                                <input id="selectAllGuardianPasswords" type="checkbox" class="form-check-input"
+                                    aria-label="Seleccionar todos los tutores disponibles">
+                            </th>
+                        @endif
                         <th>Tutor / Representante</th>
                         <th>Parentesco</th>
                         <th>Correo de Alertas</th>
@@ -49,6 +71,14 @@
                 <tbody>
                     @forelse($guardians as $guardian)
                         <tr>
+                            @if($canResetPasswords)
+                                <td>
+                                    @if($guardian->user->isParent())
+                                        <input class="form-check-input" type="checkbox" name="guardian_ids[]" value="{{ $guardian->id }}"
+                                            form="resetGuardianPasswords" aria-label="Seleccionar a {{ $guardian->user->nombre_completo }}">
+                                    @endif
+                                </td>
+                            @endif
                             <td>
                                 <div class="fw-bold text-dark">{{ $guardian->user->nombre_completo }}</div>
                                 <small class="text-muted">{{ $guardian->user->email }}</small>
@@ -174,7 +204,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="text-center py-4 text-muted">
+                            <td colspan="{{ $canResetPasswords ? 8 : 7 }}" class="text-center py-4 text-muted">
                                 <i class="bi bi-shield-x fs-3 d-block mb-2"></i> No se han registrado padres o tutores aún.
                             </td>
                         </tr>
@@ -184,72 +214,56 @@
         </div>
     </div>
 
-    <!-- Modal Create Guardian -->
-    <div class="modal fade" id="modalCreateGuardian" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-lg">
-            <div class="modal-content card-custom">
-                <form action="{{ route('admin.guardians.store') }}" method="POST">
+    @can('guardians.manage')
+        @can('students.create')
+            @include('admin.guardians.create')
+        @endcan
+    @endcan
+
+    @if($canResetPasswords)
+        <div class="modal fade" id="modalResetGuardianPasswords" tabindex="-1" aria-labelledby="guardianPasswordResetTitle" aria-hidden="true">
+            <div class="modal-dialog">
+                <form id="resetGuardianPasswords" class="modal-content card-custom" method="POST" action="{{ route('admin.guardians.resetPasswords') }}">
                     @csrf
-                    <input type="hidden" name="form_modal_id" value="modalCreateGuardian">
                     <div class="modal-header">
-                        <h5 class="modal-title fw-bold"><i class="bi bi-person-plus text-primary me-2"></i> Registrar Padre / Tutor</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        <h5 id="guardianPasswordResetTitle" class="modal-title">Restablecer contraseñas</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                     </div>
                     <div class="modal-body">
-                        @if($errors->any() && old('form_modal_id') === 'modalCreateGuardian')
-                            <div class="alert alert-danger alert-dismissible fade show small mb-3" role="alert">
-                                <i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>Verifique los siguientes errores:</strong>
-                                <ul class="mb-0 mt-1 ps-3">
-                                    @foreach($errors->all() as $error)
-                                        <li>{{ $error }}</li>
-                                    @endforeach
-                                </ul>
-                            </div>
-                        @endif
-
-                        <div class="row">
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label fw-semibold">Nombre(s)</label>
-                                <input type="text" name="nombre" class="form-control @error('nombre') is-invalid @enderror" value="{{ old('nombre') }}" placeholder="Ej. Carlos" required>
-                            </div>
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label fw-semibold">Apellido Paterno</label>
-                                <input type="text" name="apellido_paterno" class="form-control @error('apellido_paterno') is-invalid @enderror" value="{{ old('apellido_paterno') }}" placeholder="Ej. Pérez" required>
-                            </div>
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label fw-semibold">Apellido Materno</label>
-                                <input type="text" name="apellido_materno" class="form-control @error('apellido_materno') is-invalid @enderror" value="{{ old('apellido_materno') }}" placeholder="Ej. Hernández">
-                            </div>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label fw-semibold">Correo Electrónico (Acceso Portal y Alertas)</label>
-                            <input type="email" name="email" class="form-control @error('email') is-invalid @enderror" value="{{ old('email') }}" placeholder="tutor@gmail.com" required>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label fw-semibold">Parentesco con el Estudiante</label>
-                            <select name="relationship" class="form-select @error('relationship') is-invalid @enderror" required>
-                                <option value="padre" {{ old('relationship') == 'padre' ? 'selected' : '' }}>Padre</option>
-                                <option value="madre" {{ old('relationship') == 'madre' ? 'selected' : '' }}>Madre</option>
-                                <option value="tutor_legal" {{ old('relationship') == 'tutor_legal' ? 'selected' : '' }}>Tutor Legal</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label fw-semibold">Teléfono Celular</label>
-                            <input type="text" name="phone" class="form-control @error('phone') is-invalid @enderror" value="{{ old('phone') }}" placeholder="10 dígitos">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label fw-semibold">Contraseña Inicial</label>
-                            <input type="password" name="password" class="form-control @error('password') is-invalid @enderror" value="password" required>
-                        </div>
+                        La contraseña de las cuentas seleccionadas se cambiará a <code>{{ \App\Models\Tutor::DEFAULT_PASSWORD }}</code>.
                     </div>
                     <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
-                        <button type="submit" class="btn btn-primary btn-sm">Guardar Tutor</button>
+                        <button class="btn btn-secondary btn-sm" type="button" data-bs-dismiss="modal">Cancelar</button>
+                        <button class="btn btn-primary btn-sm" type="submit">Confirmar restablecimiento</button>
                     </div>
                 </form>
             </div>
         </div>
-    </div>
+        <script>
+            (() => {
+                const selectAll = document.getElementById('selectAllGuardianPasswords');
+                const open = document.getElementById('openGuardianPasswordReset');
+                const status = document.getElementById('guardianResetSelection');
+                const choices = Array.from(document.querySelectorAll('input[form="resetGuardianPasswords"]'));
+
+                function updateSelection() {
+                    const count = choices.filter((choice) => choice.checked).length;
+                    selectAll.checked = count > 0 && count === choices.length;
+                    selectAll.indeterminate = count > 0 && count < choices.length;
+                    open.disabled = count === 0;
+                    status.textContent = count === 1 ? '1 tutor seleccionado' : `${count} tutores seleccionados`;
+                }
+
+                selectAll.disabled = choices.length === 0;
+                selectAll.addEventListener('change', () => {
+                    choices.forEach((choice) => { choice.checked = selectAll.checked; });
+                    updateSelection();
+                });
+                choices.forEach((choice) => choice.addEventListener('change', updateSelection));
+                updateSelection();
+            })();
+        </script>
+    @endif
 
     <!-- Modal Link Student & Consent -->
     <div class="modal fade" id="modalLinkStudent" tabindex="-1" aria-hidden="true">

@@ -132,7 +132,7 @@ async function connectWhatsApp() {
     socket = newSocket
     newSocket.ev.on('creds.update', saveCreds)
 
-    newSocket.ev.on('connection.update', (update) => {
+    newSocket.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update
 
       if (qr) {
@@ -168,7 +168,20 @@ async function connectWhatsApp() {
 
         logger.warn({ statusCode, loggedOut }, 'Conexión de WhatsApp cerrada')
 
-        if (!loggedOut) {
+        if (loggedOut) {
+          // Si WhatsApp invalidó o cerró la sesión, las credenciales anteriores
+          // ya no sirven. Se eliminan para que Baileys vuelva a entrar al flujo
+          // de vinculación y emita un nuevo QR automáticamente.
+          try {
+            await rm(AUTH_DIR, { recursive: true, force: true })
+            logger.info({ authDir: AUTH_DIR }, 'Sesión cerrada; credenciales eliminadas para generar un nuevo QR')
+            connectionStatus = 'starting'
+            scheduleReconnect(1200)
+          } catch (error) {
+            connectionStatus = 'error'
+            logger.error({ err: error, authDir: AUTH_DIR }, 'No fue posible limpiar la sesión cerrada de WhatsApp')
+          }
+        } else {
           scheduleReconnect()
         }
       }
@@ -183,7 +196,7 @@ async function connectWhatsApp() {
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    service: 'asistencia-bachillerato-whatsapp-service',
+    service: 'sigo-whatsapp-service',
     status: connectionStatus,
   })
 })
@@ -334,7 +347,7 @@ app.use((_req, res) => {
 })
 
 const server = app.listen(PORT, HOST, () => {
-  logger.info({ host: HOST, port: PORT }, 'asistenciaBachillerato WhatsApp Service iniciado')
+  logger.info({ host: HOST, port: PORT }, 'SIGO WhatsApp Service iniciado')
 })
 
 connectWhatsApp().catch((error) => {
@@ -343,7 +356,7 @@ connectWhatsApp().catch((error) => {
 })
 
 function shutdown(signal) {
-  logger.info({ signal }, 'Cerrando asistenciaBachillerato WhatsApp Service')
+  logger.info({ signal }, 'Cerrando SIGO WhatsApp Service')
 
   if (reconnectTimer) clearTimeout(reconnectTimer)
 

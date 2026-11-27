@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Hash;
 
 class User extends Authenticatable
 {
@@ -101,6 +102,16 @@ class User extends Authenticatable
     public function isParent(): bool
     {
         return $this->role === 'parent' || $this->role === 'tutor';
+    }
+
+    public function usesDefaultTutorPassword(): bool
+    {
+        return $this->isParent() && Hash::check(Tutor::DEFAULT_PASSWORD, $this->getAuthPassword());
+    }
+
+    public function passwordFingerprint(): string
+    {
+        return hash('sha256', $this->id.':'.$this->getAuthPassword());
     }
 
     public function isStudent(): bool

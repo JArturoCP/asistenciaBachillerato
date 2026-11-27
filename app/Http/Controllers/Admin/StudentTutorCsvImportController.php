@@ -167,7 +167,7 @@ class StudentTutorCsvImportController extends Controller
                                     'apellido_materno' => $profile['apellido_materno'],
                                     'email' => $profile['email'],
                                     'phone' => $profile['telefono'],
-                                    'password' => Str::random(48),
+                                    'password' => Tutor::DEFAULT_PASSWORD,
                                     'role' => 'parent',
                                     'is_approved' => true,
                                 ]);
@@ -226,8 +226,7 @@ class StudentTutorCsvImportController extends Controller
                             'apellido_materno' => $profile['apellido_materno'],
                             'email' => $profile['email'],
                             'phone' => $profile['telefono'],
-                            // No se importan contraseñas desde CSV.
-                            'password' => Str::random(48),
+                            'password' => Tutor::DEFAULT_PASSWORD,
                             'role' => 'parent',
                             'is_approved' => true,
                         ]);
