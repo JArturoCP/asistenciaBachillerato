@@ -174,6 +174,7 @@
                     <h6 class="fw-bold text-uppercase tracking-wider mb-3 text-warning text-center">
                         <i class="bi bi-bell-fill me-2"></i> Estado de Registro
                     </h6>
+                    <p id="scanReadiness" class="text-center fw-semibold text-white mb-3" role="status">Listo para el siguiente escaneo</p>
 
                     <div id="statusDisplay" class="status-display status-waiting text-center">
                         <div id="statusIcon" class="mb-3">
@@ -206,9 +207,11 @@
         let html5QrCode = null;
         let isProcessing = false;
         let resetTimeout = null;
-        let lastProcessedCode = '';
-        let lastProcessedAt = 0;
+        const pendingScans = [];
+        const queuedCodes = new Set();
+        const recentCodes = new Map();
         const SAME_CODE_COOLDOWN_MS = 4000;
+        const MAX_PENDING_SCANS = 20;
 
         // 1. Audio Synthesizer via Web Audio API
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -288,64 +291,107 @@
         }
 
         function onScanSuccess(decodedText, decodedResult) {
-            if (isProcessing) return;
-            sendScanRequest(decodedText, 'qr_camera');
+            queueScan(decodedText, 'qr_camera');
         }
 
         // 4. USB HID Barcode Reader Buffer Listener
         let usbBuffer = '';
-        let lastKeyTime = Date.now();
+        let lastKeyTime = 0;
+        let usbBufferTimeout = null;
+        const USB_INTER_KEY_TIMEOUT_MS = 300;
+
+        function updateScanReadiness() {
+            const message = isProcessing || pendingScans.length > 0 || usbBuffer.length > 0
+                ? 'Espere… procesando el escaneo.'
+                : 'Listo para el siguiente escaneo';
+            const indicator = document.getElementById('scanReadiness');
+            if (indicator.textContent !== message) indicator.textContent = message;
+        }
+
+        function clearUsbBuffer() {
+            clearTimeout(usbBufferTimeout);
+            usbBufferTimeout = null;
+            usbBuffer = '';
+            lastKeyTime = 0;
+        }
 
         document.addEventListener('keydown', (e) => {
-            const currentTime = Date.now();
+            if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+            if (e.key !== 'Enter' && e.key.length !== 1) return;
 
-            // If time between keypresses is short, it's a barcode scanner
-            if (currentTime - lastKeyTime > 100) {
-                usbBuffer = '';
-            }
-            lastKeyTime = currentTime;
+            const currentTime = performance.now();
+            if (currentTime - lastKeyTime > USB_INTER_KEY_TIMEOUT_MS) clearUsbBuffer();
 
             if (e.key === 'Enter') {
-                if (usbBuffer.length > 3 && !isProcessing) {
-                    sendScanRequest(usbBuffer, 'qr_usb');
-                    usbBuffer = '';
+                const code = usbBuffer;
+                clearUsbBuffer();
+                if (code.length > 3) {
+                    e.preventDefault();
+                    queueScan(code, 'qr_usb');
                 }
-            } else if (e.key.length === 1) {
+            } else {
                 usbBuffer += e.key;
+                lastKeyTime = currentTime;
+                clearTimeout(usbBufferTimeout);
+                usbBufferTimeout = setTimeout(() => {
+                    clearUsbBuffer();
+                    updateScanReadiness();
+                }, USB_INTER_KEY_TIMEOUT_MS);
             }
+            updateScanReadiness();
         });
 
-        // 5. Send Scan Request to Laravel API
-        function sendScanRequest(qrCode, method) {
+        // Encola credenciales completas y procesa una solicitud a la vez.
+        function queueScan(qrCode, method) {
             const normalizedCode = String(qrCode || '').trim();
-            const nowMs = Date.now();
+            if (!normalizedCode || queuedCodes.has(normalizedCode)) return;
 
-            if (!normalizedCode || isProcessing) return;
+            const nowMs = performance.now();
+            for (const [code, processedAt] of recentCodes) {
+                if (nowMs - processedAt >= SAME_CODE_COOLDOWN_MS) recentCodes.delete(code);
+            }
+            if (recentCodes.has(normalizedCode)) return;
 
-            // Evita releer inmediatamente el MISMO código que continúa frente
-            // a la cámara, sin bloquear el paso del siguiente alumno.
-            if (normalizedCode === lastProcessedCode && (nowMs - lastProcessedAt) < SAME_CODE_COOLDOWN_MS) {
+            if (pendingScans.length >= MAX_PENDING_SCANS) {
+                if (method === 'qr_usb') {
+                    displayFeedback({
+                        status: 'warning',
+                        title: 'Escáner ocupado',
+                        message: 'Espere a que se procesen las lecturas pendientes y vuelva a pasar esta credencial.',
+                    });
+                }
                 return;
             }
 
+            queuedCodes.add(normalizedCode);
+            pendingScans.push({ code: normalizedCode, method });
+            processNextScan();
+        }
+
+        function processNextScan() {
+            if (isProcessing || pendingScans.length === 0) return;
+
+            const { code, method } = pendingScans.shift();
             isProcessing = true;
-            lastProcessedCode = normalizedCode;
-            lastProcessedAt = nowMs;
+            updateScanReadiness();
             clearTimeout(resetTimeout);
 
-            fetch('/scan/process', {
+            fetch(@json(route('scan.process', [], false)), {
                 method: 'POST',
+                cache: 'no-store',
                 headers: {
+                    'Accept': 'application/json',
                     'Content-Type': 'application/json',
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
                 },
                 body: JSON.stringify({
-                    qr_code: normalizedCode,
+                    qr_code: code,
                     scan_method: method
                 })
             })
-            .then(res => res.json().then(data => ({ status: res.status, body: data })))
-            .then(({ status, body }) => {
+            .then(res => res.json())
+            .then(body => {
+                recentCodes.set(code, performance.now());
                 displayFeedback(body);
             })
             .catch(err => {
@@ -356,11 +402,11 @@
                 });
             })
             .finally(() => {
-                // Liberar la estación inmediatamente al terminar el request.
-                // El panel puede seguir mostrando el resultado sin impedir
-                // que se procese un código DIFERENTE.
+                queuedCodes.delete(code);
                 isProcessing = false;
                 resetTimeout = setTimeout(resetStatusDisplay, 1800);
+                processNextScan();
+                updateScanReadiness();
             });
         }
 
