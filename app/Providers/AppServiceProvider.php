@@ -25,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
         // El proyecto usa Bootstrap 5; evita los SVG gigantes de la
         // paginación Tailwind predeterminada de Laravel.
         Paginator::useBootstrapFive();
+        Gate::define('attendance.txt.import', fn (User $user) => $user->is_approved && $user->role === 'admin');
 
         // Registrar todos los permisos funcionales definidos para el
         // módulo de roles y permisos.

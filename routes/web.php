@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Admin\AttendanceTxtImportController;
 use App\Http\Controllers\Admin\{AdminGroupController, AdminStudentController, AdminTeacherController, AdminGuardianController, AdminPendingRegistrationController, AdminTeacherAttendanceController, AccessUserController, AccessRoleController, StudentCsvImportController, StudentTutorCsvImportController};
 use App\Http\Controllers\{ScanController, GeneralAttendanceController, WhatsappController};
 use App\Http\Controllers\Teacher\TeacherAttendanceController;
@@ -46,6 +47,11 @@ Route::middleware('auth')->group(function () {
 });
 
 Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
+    Route::middleware('can:attendance.txt.import')->prefix('attendance/import-txt')->name('attendance.txt.')->group(function () {
+        Route::get('/', [AttendanceTxtImportController::class, 'index'])->name('index');
+        Route::get('/codigos', [AttendanceTxtImportController::class, 'download'])->name('download');
+        Route::post('/', [AttendanceTxtImportController::class, 'store'])->name('store');
+    });
     Route::middleware('can:whatsapp.manage')->group(function () {
         Route::get('whatsapp', [WhatsappController::class, 'index'])->name('whatsapp.index');
         Route::get('whatsapp/status', [WhatsappController::class, 'status'])->name('whatsapp.status');

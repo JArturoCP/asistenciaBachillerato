@@ -84,14 +84,15 @@ class PhaseTwoTest extends TestCase
 
     public function test_scan_process_registers_checkout_after_delay()
     {
+        $this->travelTo(Carbon::create(2026, 12, 3, 10, 0, 0, 'America/Mexico_City'));
         $admin = User::where('role', 'admin')->first();
         $student = Estudiante::first();
 
         // Create check-in attendance 10 minutes ago
-        $pastTime = Carbon::now()->subMinutes(10);
+        $pastTime = Carbon::now('America/Mexico_City')->subMinutes(10);
         Asistencia::create([
             'estudiante_id' => $student->id,
-            'fecha' => Carbon::today()->format('Y-m-d'),
+            'fecha' => $pastTime->toDateString(),
             'hora_entrada' => $pastTime->format('H:i:s'),
             'estado' => 'presente',
             'metodo_escaneo' => 'qr_usb',

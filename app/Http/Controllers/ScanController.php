@@ -11,6 +11,7 @@ use App\Mail\AttendanceRecordedMail;
 use App\Jobs\SendWhatsAppNotificationJob;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 
 class ScanController extends Controller
@@ -69,10 +70,19 @@ class ScanController extends Controller
             ], 404);
         }
 
+        return DB::transaction(function () use ($student, $request, $now, $today) {
+            Estudiante::whereKey($student->id)->lockForUpdate()->firstOrFail();
+
+            return $this->processStudentAttendance($student, $request, $now, $today);
+        }, 3);
+    }
+
+    private function processStudentAttendance(Estudiante $student, Request $request, Carbon $now, Carbon $today)
+    {
         // 2. Check existing attendance for today
         $attendance = Asistencia::where('estudiante_id', $student->id)
             ->whereDate('fecha', $today)
-            ->first();
+            ->orderByDesc('id')->first();
 
         // Anti-duplicate / Debounce logic & Departure time rules
         if ($attendance && $attendance->hora_entrada) {
@@ -123,8 +133,10 @@ class ScanController extends Controller
 
                 AuditLog::log('WRITE', 'asistencias', $attendance->id, "Registro de SALIDA para estudiante: {$student->nombre_completo}");
 
-                $this->sendEmailNotification($student, $attendance);
-                $this->sendWhatsAppNotification($student, $attendance, 'salida');
+                DB::afterCommit(function () use ($student, $attendance) {
+                    $this->sendEmailNotification($student, $attendance);
+                    $this->sendWhatsAppNotification($student, $attendance, 'salida');
+                });
 
                 return response()->json([
                     'status' => 'info',
@@ -168,18 +180,21 @@ class ScanController extends Controller
         $isLate = $now->greaterThan($lateThreshold);
         $attendanceStatus = $isLate ? 'retardo' : 'presente';
 
-        $attendance = Asistencia::create([
+        $attendance ??= new Asistencia();
+        $attendance->fill([
             'estudiante_id' => $student->id,
             'fecha' => $today->format('Y-m-d'),
             'hora_entrada' => $now->format('H:i:s'),
             'estado' => $attendanceStatus,
             'metodo_escaneo' => $request->scan_method,
-        ]);
+        ])->save();
 
         AuditLog::log('WRITE', 'asistencias', $attendance->id, "Registro de ENTRADA ({$attendanceStatus}) para estudiante: {$student->nombre_completo}");
 
-        $this->sendEmailNotification($student, $attendance);
-        $this->sendWhatsAppNotification($student, $attendance, 'entrada');
+        DB::afterCommit(function () use ($student, $attendance) {
+            $this->sendEmailNotification($student, $attendance);
+            $this->sendWhatsAppNotification($student, $attendance, 'entrada');
+        });
 
         return response()->json([
             'status' => $isLate ? 'warning' : 'success',

@@ -3,6 +3,7 @@
     $navigation = [
         'Asistencia' => ['bi-clipboard-check', [
             ['attendance.overview.index', 'attendance.overview.*', 'Control de asistencias', 'bi-person-check', $user->canViewAllStudentAttendance() || $user->canViewAllTeacherAttendance()],
+            ['admin.attendance.txt.index', 'admin.attendance.txt.*', 'Importar asistencia TXT', 'bi-file-earmark-arrow-up', $user->can('attendance.txt.import')],
             ['teacher.attendance.index', 'teacher.attendance.*', 'Reporte docente', 'bi-file-earmark-bar-graph', $user->can('teacher.attendance.view')],
             ['admin.teacher-attendance.index', 'admin.teacher-attendance.*', 'Asistencia docente', 'bi-person-lines-fill', $user->can('attendance.teachers.view')],
         ]],
